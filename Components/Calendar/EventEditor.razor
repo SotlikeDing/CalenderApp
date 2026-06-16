@@ -1,0 +1,188 @@
+@using CalendarApp.Models
+@using CalendarApp.Data
+@using Microsoft.EntityFrameworkCore
+@using CalendarApp.Services
+@inject CalendarDbContext DbContext
+@inject PairingService PairingService
+@inject SyncService SyncService
+@inject CalendarStateService StateService
+
+<div class="modal-overlay">
+    <div class="event-editor">
+        <h2>@(Event.Id == Guid.Empty || isNew ? "New Event" : "Edit Event")</h2>
+        
+        <div class="form-group">
+            <label>Title</label>
+            <input type="text" @bind="Event.Title" placeholder="What's happening?" />
+        </div>
+
+        <div class="form-group">
+            <label>Description</label>
+            <textarea @bind="Event.Description" placeholder="Details..."></textarea>
+        </div>
+
+        <div class="date-time-section">
+            <div class="row">
+                <div class="form-group half">
+                    <label>Start Date</label>
+                    <input type="date" @bind="startDate" />
+                </div>
+                <div class="form-group half">
+                    <label>Start Time</label>
+                    <input type="time" @bind="startTime" />
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="form-group half">
+                    <label>End Date</label>
+                    <input type="date" @bind="endDate" />
+                </div>
+                <div class="form-group half">
+                    <label>End Time</label>
+                    <input type="time" @bind="endTime" />
+                </div>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label>Category</label>
+            <select @bind="Event.CategoryId">
+                <option value="@Guid.Empty">No Category</option>
+                @foreach (var cat in categories)
+                {
+                    <option value="@cat.Id">@cat.Name</option>
+                }
+            </select>
+        </div>
+
+        <div class="actions">
+            <button class="btn-cancel" @onclick="Cancel">Cancel</button>
+            <button class="btn-save" @onclick="Save">Save Event</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public CalendarEvent Event { get; set; } = new();
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+    
+    private List<Category> categories = new();
+    private bool isNew;
+
+    // Split Date and Time fields for the UI
+    private DateOnly startDate;
+    private TimeOnly startTime;
+    private DateOnly endDate;
+    private TimeOnly endTime;
+
+    protected override async Task OnInitializedAsync()
+    {
+        isNew = Event.Title == string.Empty && Event.Id == Guid.Empty;
+        
+        // Initialize split fields
+        startDate = DateOnly.FromDateTime(Event.StartTimeLocal);
+        startTime = TimeOnly.FromDateTime(Event.StartTimeLocal);
+        endDate = DateOnly.FromDateTime(Event.EndTimeLocal);
+        endTime = TimeOnly.FromDateTime(Event.EndTimeLocal);
+
+        categories = await DbContext.Categories.ToListAsync();
+        
+        if (!categories.Any())
+        {
+            var syncState = await PairingService.GetSyncStateAsync();
+            var syncKey = syncState?.LocalSyncKey ?? Guid.NewGuid();
+
+            var defaults = new List<Category>
+            {
+                new() { Name = "Work", ColorHex = "#ff5252", SyncKey = syncKey },
+                new() { Name = "University", ColorHex = "#448aff", SyncKey = syncKey },
+                new() { Name = "Social", ColorHex = "#4caf50", SyncKey = syncKey }
+            };
+            DbContext.Categories.AddRange(defaults);
+            await DbContext.SaveChangesAsync();
+            categories = defaults;
+        }
+    }
+
+    private async Task Save()
+    {
+        if (string.IsNullOrWhiteSpace(Event.Title)) return;
+
+        // Recombine split fields
+        Event.StartTimeLocal = startDate.ToDateTime(startTime);
+        Event.EndTimeLocal = endDate.ToDateTime(endTime);
+
+        var syncState = await PairingService.GetSyncStateAsync();
+        Event.SyncKey = syncState?.LocalSyncKey ?? Guid.Empty;
+        Event.LastModifiedAt = DateTime.UtcNow;
+
+        if (isNew)
+        {
+            DbContext.Events.Add(Event);
+        }
+        else
+        {
+            DbContext.Events.Update(Event);
+        }
+
+        await DbContext.SaveChangesAsync();
+        
+        StateService.NotifyEventsChanged();
+        
+        _ = SyncService.SyncAsync();
+
+        await OnSave.InvokeAsync();
+    }
+
+    private async Task Cancel()
+    {
+        await OnCancel.InvokeAsync();
+    }
+}
+
+<style>
+    .modal-overlay {
+        position: fixed;
+        top: 0; left: 0; right: 0; bottom: 0;
+        background: rgba(0,0,0,0.8);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 2000;
+        backdrop-filter: blur(5px);
+    }
+    .event-editor {
+        background: var(--surface-color);
+        padding: 30px;
+        border-radius: 12px;
+        width: 100%;
+        max-width: 500px;
+        box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+    }
+    h2 { color: var(--accent-color); margin-top: 0; margin-bottom: 25px; }
+    .form-group { margin-bottom: 20px; display: flex; flex-direction: column; }
+    .form-group label { color: var(--text-secondary); font-size: 0.8rem; margin-bottom: 5px; text-transform: uppercase; }
+    input, textarea, select {
+        background: #121212;
+        border: 1px solid #333;
+        color: #fff;
+        padding: 10px;
+        border-radius: 6px;
+        font-family: inherit;
+    }
+    textarea { height: 60px; resize: none; }
+    .row { display: flex; gap: 15px; margin-bottom: 10px; }
+    .half { flex: 1; }
+    .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px; }
+    button { padding: 10px 20px; border-radius: 6px; cursor: pointer; font-weight: bold; border: none; }
+    .btn-cancel { background: transparent; color: var(--text-secondary); }
+    .btn-save { background: var(--accent-color); color: #000; }
+    .date-time-section {
+        background: rgba(0,0,0,0.2);
+        padding: 15px;
+        border-radius: 8px;
+        margin-bottom: 20px;
+    }
+</style>

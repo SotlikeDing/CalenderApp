@@ -1,0 +1,10 @@
+<api type="debug" assembly-name="CalendarApp" mvid="f872dbe0766c45f3b58d6f7764481d9d">
+  <java-to-managed>
+    <entry java-name="crc64233737781e484a3b/MainActivity" managed-name="CalendarApp.MainActivity, CalendarApp" managed-type-token-id="33554441" />
+    <entry java-name="crc64233737781e484a3b/MainApplication" managed-name="CalendarApp.MainApplication, CalendarApp" managed-type-token-id="33554442" />
+  </java-to-managed>
+  <managed-to-java>
+    <entry java-name="crc64233737781e484a3b/MainActivity" managed-name="CalendarApp.MainActivity, CalendarApp" managed-type-token-id="33554441" />
+    <entry java-name="crc64233737781e484a3b/MainApplication" managed-name="CalendarApp.MainApplication, CalendarApp" managed-type-token-id="33554442" />
+  </managed-to-java>
+</api>

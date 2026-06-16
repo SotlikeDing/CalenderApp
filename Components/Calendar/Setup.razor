@@ -1,0 +1,146 @@
+@using CalendarApp.Services
+@using CalendarApp.Models
+@inject PairingService PairingService
+
+<div class="setup-container">
+    @if (syncState == null)
+    {
+        <div class="setup-card">
+            <h2>Welcome to Calendar</h2>
+            <p>To get started, you can either initialize this as your primary device or link it to an existing one.</p>
+            <div class="setup-actions">
+                <button class="btn-primary" @onclick="Initialize">Initialize New Database</button>
+                <button class="btn-secondary" @onclick="() => showLinkInput = true">Link Existing Device</button>
+            </div>
+
+            @if (showLinkInput)
+            {
+                <div class="link-input">
+                    <input type="text" placeholder="Enter Sync Key (GUID)" @bind="inputSyncKey" />
+                    <input type="text" placeholder="Enter Secret Phrase" @bind="inputSecretPhrase" />
+                    <button class="btn-primary" @onclick="LinkDevice">Link Now</button>
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="setup-card paired">
+            <h2>Device Ready</h2>
+            <div class="pairing-info">
+                <p><strong>Step 1:</strong> On your other device, enter this Sync Key:</p>
+                <code class="guid">@syncState.LocalSyncKey</code>
+                
+                <p><strong>Step 2:</strong> Enter this Secret Phrase:</p>
+                <span class="phrase">@syncState.SecretPhrase</span>
+            </div>
+            <p class="hint">These two keys link your devices to the same cloud database.</p>
+            <button class="btn-primary" @onclick="Dismiss">Continue to App</button>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public EventCallback OnSetupComplete { get; set; }
+    private SyncState? syncState;
+    private bool showLinkInput;
+    private string inputSyncKey = string.Empty;
+    private string inputSecretPhrase = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        syncState = await PairingService.GetSyncStateAsync();
+    }
+
+    private async Task Initialize()
+    {
+        syncState = await PairingService.InitializeSyncStateAsync();
+    }
+
+    private async Task LinkDevice()
+    {
+        if (Guid.TryParse(inputSyncKey, out var guid))
+        {
+            await PairingService.LinkDeviceAsync(guid, inputSecretPhrase);
+            syncState = await PairingService.GetSyncStateAsync();
+        }
+    }
+
+    private async Task Dismiss()
+    {
+        await OnSetupComplete.InvokeAsync();
+    }
+}
+
+<style>
+    .setup-container {
+        position: fixed;
+        top: 0; left: 0; right: 0; bottom: 0;
+        background: var(--bg-color);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 1000;
+    }
+    .setup-card {
+        background: var(--surface-color);
+        padding: 40px;
+        border-radius: 12px;
+        max-width: 500px;
+        width: 90%;
+        text-align: center;
+        box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    }
+    .setup-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 15px;
+        margin-top: 30px;
+    }
+    .link-input {
+        margin-top: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    input {
+        background: #333;
+        border: 1px solid #444;
+        color: #fff;
+        padding: 10px;
+        border-radius: 4px;
+    }
+    .phrase {
+        color: var(--accent-color);
+        font-weight: bold;
+        font-size: 1.5rem;
+        letter-spacing: 2px;
+        display: block;
+        margin: 10px 0;
+    }
+    .guid {
+        background: #000;
+        padding: 8px;
+        display: block;
+        font-size: 0.8rem;
+        color: var(--text-secondary);
+        border-radius: 4px;
+        margin: 10px 0;
+        word-break: break-all;
+    }
+    .pairing-info {
+        text-align: left;
+        margin: 20px 0;
+        padding: 20px;
+        background: rgba(255,255,255,0.05);
+        border-radius: 8px;
+    }
+    .btn-secondary {
+        background: none;
+        border: 1px solid var(--accent-color);
+        color: var(--accent-color);
+        padding: 10px;
+        cursor: pointer;
+        border-radius: 4px;
+    }
+</style>

@@ -1,0 +1,35 @@
+@page "/"
+@using CalendarApp.Services
+@using CalendarApp.Models
+@inject PairingService PairingService
+
+@if (isInitialized)
+{
+    <div class="app-container dark-theme">
+        <div class="calendar-pane">
+            <CalendarGridView />
+        </div>
+        <div class="next-event-pane">
+            <UpcomingEventDetailView />
+        </div>
+    </div>
+}
+else
+{
+    <Setup OnSetupComplete="HandleSetupComplete" />
+}
+
+@code {
+    private bool isInitialized;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var syncState = await PairingService.GetSyncStateAsync();
+        isInitialized = syncState != null && syncState.LocalSyncKey != null;
+    }
+
+    private void HandleSetupComplete()
+    {
+        isInitialized = true;
+    }
+}

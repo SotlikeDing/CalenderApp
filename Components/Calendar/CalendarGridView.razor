@@ -1,0 +1,214 @@
+@using CalendarApp.Models
+@using CalendarApp.Data
+@using Microsoft.EntityFrameworkCore
+@using CalendarApp.Services
+@implements IDisposable
+@inject CalendarDbContext DbContext
+@inject CalendarStateService StateService
+
+<div class="calendar-grid-container">
+    <div class="calendar-header">
+        <h3>@currentDate.ToString("MMMM yyyy")</h3>
+        <div class="header-actions">
+            <button class="btn-icon" @onclick="PrevMonth">&lt;</button>
+            <button class="btn-icon" @onclick="NextMonth">&gt;</button>
+            <button class="btn-primary" @onclick="ShowAddEvent">Add Event</button>
+        </div>
+    </div>
+
+    <div class="grid-header">
+        <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+    </div>
+    
+    <div class="grid-body">
+        @foreach (var day in daysInMonth)
+        {
+            <div class="grid-day @(day.Month != currentDate.Month ? "other-month" : "") @(day.Date == DateTime.Today ? "today" : "")" @onclick="() => SelectDay(day)">
+                <span class="day-number">@day.Day</span>
+                <div class="day-events">
+                    @foreach (var ev in events.Where(e => e.StartTimeLocal.Date <= day.Date && e.EndTimeLocal.Date >= day.Date))
+                    {
+                        <div class="event-indicator" 
+                             style="background-color: @GetCategoryColor(ev.CategoryId)"
+                             title="@ev.Title" 
+                             @onclick:stopPropagation @onclick="() => EditEvent(ev)">
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+
+    @if (showEditor)
+    {
+        <EventEditor Event="editingEvent" OnSave="HandleSave" OnCancel="() => showEditor = false" />
+    }
+</div>
+
+@code {
+    private DateTime currentDate = DateTime.Today;
+    private List<DateTime> daysInMonth = new();
+    private List<CalendarEvent> events = new();
+    private List<Category> categories = new();
+    private bool showEditor;
+    private CalendarEvent editingEvent = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        StateService.OnEventsChanged += Refresh;
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        categories = await DbContext.Categories.ToListAsync();
+        
+        daysInMonth.Clear();
+        var firstDayOfMonth = new DateTime(currentDate.Year, currentDate.Month, 1);
+        var startDay = firstDayOfMonth.AddDays(-(int)firstDayOfMonth.DayOfWeek);
+        
+        for (int i = 0; i < 42; i++)
+        {
+            daysInMonth.Add(startDay.AddDays(i));
+        }
+
+        var start = daysInMonth.First();
+        var end = daysInMonth.Last();
+
+        // Load events that overlap with this month view (including multi-day)
+        events = await DbContext.Events
+            .Where(e => !e.IsDeleted && e.StartTimeLocal <= end && e.EndTimeLocal >= start)
+            .ToListAsync();
+    }
+
+    private string GetCategoryColor(Guid categoryId)
+    {
+        return categories.FirstOrDefault(c => c.Id == categoryId)?.ColorHex ?? "var(--accent-color)";
+    }
+
+    private async Task PrevMonth() { currentDate = currentDate.AddMonths(-1); await LoadData(); }
+    private async Task NextMonth() { currentDate = currentDate.AddMonths(1); await LoadData(); }
+    
+    private void ShowAddEvent()
+    {
+        editingEvent = new CalendarEvent { 
+            StartTimeLocal = DateTime.Today.AddHours(9), 
+            EndTimeLocal = DateTime.Today.AddHours(10) 
+        };
+        showEditor = true;
+    }
+
+    private void SelectDay(DateTime day)
+    {
+        // Automatically set the start and end to the clicked day
+        editingEvent = new CalendarEvent { 
+            StartTimeLocal = day.Date.AddHours(DateTime.Now.Hour + 1), 
+            EndTimeLocal = day.Date.AddHours(DateTime.Now.Hour + 2) 
+        };
+        showEditor = true;
+    }
+
+    private void EditEvent(CalendarEvent ev)
+    {
+        editingEvent = ev;
+        showEditor = true;
+    }
+
+    private async Task HandleSave()
+    {
+        showEditor = false;
+        await LoadData();
+        StateHasChanged();
+    }
+
+    private async void Refresh()
+    {
+        await LoadData();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        StateService.OnEventsChanged -= Refresh;
+    }
+}
+
+<style>
+    .calendar-grid-container {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+    }
+    .calendar-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 20px;
+    }
+    .calendar-header h3 {
+        color: var(--accent-color);
+        margin: 0;
+    }
+    .header-actions {
+        display: flex;
+        gap: 10px;
+    }
+    .btn-icon {
+        background: none;
+        border: 1px solid #333;
+        color: var(--text-primary);
+        padding: 5px 10px;
+        cursor: pointer;
+        border-radius: 4px;
+    }
+    .btn-primary {
+        background: var(--accent-color);
+        color: #000;
+        border: none;
+        padding: 5px 15px;
+        font-weight: bold;
+        cursor: pointer;
+        border-radius: 4px;
+    }
+    .grid-header {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        text-align: center;
+        color: var(--text-secondary);
+        font-size: 0.8rem;
+        padding-bottom: 10px;
+        border-bottom: 1px solid #333;
+    }
+    .grid-body {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        grid-auto-rows: minmax(100px, 1fr);
+        flex: 1;
+    }
+    .grid-day {
+        border-right: 1px solid #222;
+        border-bottom: 1px solid #222;
+        padding: 5px;
+        position: relative;
+        cursor: pointer;
+        transition: background 0.2s;
+    }
+    .grid-day:hover { background: rgba(255,255,255,0.02); }
+    .grid-day:nth-child(7n) { border-right: none; }
+    .other-month { opacity: 0.3; }
+    .today { background: rgba(187, 134, 252, 0.05); }
+    .today .day-number { color: var(--accent-color); font-weight: bold; }
+    .day-number { font-size: 0.9rem; }
+    .day-events {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        margin-top: 5px;
+    }
+    .event-indicator {
+        width: 100%;
+        height: 6px;
+        border-radius: 3px;
+        margin-bottom: 1px;
+    }
+</style>

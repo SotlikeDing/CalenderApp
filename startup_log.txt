@@ -1,0 +1,3 @@
+Startup at 6/13/2026 2:48:19 PM
+Initializing database...
+Database initialized successfully.
